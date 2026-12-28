@@ -168,7 +168,9 @@ private suspend fun callSupabase(
     } finally {
         connection.disconnect()
     }
-}private class RoomPresence(
+}
+
+private class RoomPresence(
     private val onPlayersChanged: (List<RoomPlayer>) -> Unit,
     private val onStatusChanged: (String) -> Unit
 ) {
