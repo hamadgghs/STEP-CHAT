@@ -102,8 +102,9 @@ private var pendingRoomCode = ""
             pendingBubbleStart = false
 
             startService(
-                Intent(this, FloatingChatService::class.java)
-            )
+    Intent(this, FloatingChatService::class.java)
+        .putExtra("room_code", pendingRoomCode)
+)
         }
     }
 
