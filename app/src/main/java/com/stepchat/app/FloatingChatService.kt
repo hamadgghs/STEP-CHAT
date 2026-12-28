@@ -387,12 +387,13 @@ class FloatingChatService : Service() {
         }
 
         val broadcast = JSONObject().apply {
-            put("event", "chat_message")
-            put("payload", data)
-        }
+    put("event", "chat_message")
+    put("payload", data)
+    put("type", "broadcast")
+}
 
-        sendSocketMessage("broadcast", broadcast)
-        addIncomingMessage("YOU: $value")
+sendSocketMessage("broadcast", broadcast)
+addIncomingMessage("YOU: $value")
     }
 
     private fun addIncomingMessage(value: String) {
