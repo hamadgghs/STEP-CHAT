@@ -63,9 +63,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             StepChatApp(
-                onRoomEntered = {
-                    startFloatingBubble()
-                },
+                onRoomEntered = { roomCode ->
+    startFloatingBubble(roomCode)
+},
                 onRoomLeft = {
                     stopFloatingBubble()
                 }
