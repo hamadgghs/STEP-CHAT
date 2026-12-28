@@ -601,7 +601,7 @@ fun StepChatApp(
                                                     activeRoomCode = roomCode
                                                     activeRoomPassword = password
                                                     message = ""
-                                                    onRoomEntered()
+                                                    onRoomEntered(roomCode)
                                                 } else {
                                                     message =
                                                         "Room not found or password is incorrect."
