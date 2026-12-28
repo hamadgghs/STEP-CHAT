@@ -464,6 +464,9 @@ addIncomingMessage("YOU: $value")
     }
 
     private fun showChat() {
+        unreadCount = 0
+updateUnreadBadge()
+
         if (chatView != null) {
             chatOpen = true
             chatView?.visibility = View.VISIBLE
