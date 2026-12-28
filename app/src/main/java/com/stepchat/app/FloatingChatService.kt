@@ -370,7 +370,7 @@ private var unreadBadge: TextView? = null
                                 }
                                 }
                             }
-                        }
+                        
                     } catch (_: Exception) {}
                 }
 
