@@ -440,7 +440,7 @@ private class RoomPresence(
 
 @Composable
 fun StepChatApp(
-    onRoomEntered: () -> Unit,
+    onRoomEntered: (String) -> Unit,
     onRoomLeft: () -> Unit
 ) {
     var roomCode by remember { mutableStateOf("") }
