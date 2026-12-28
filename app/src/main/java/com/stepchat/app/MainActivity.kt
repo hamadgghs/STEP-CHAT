@@ -73,22 +73,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startFloatingBubble() {
-        if (Settings.canDrawOverlays(this)) {
-            pendingBubbleStart = false
-            startService(
-                Intent(this, FloatingChatService::class.java)
-            )
-        } else {
-            pendingBubbleStart = true
+    private fun startFloatingBubble(roomCode: String) {
+    pendingRoomCode = roomCode
 
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
+    if (Settings.canDrawOverlays(this)) {
+        pendingBubbleStart = false
+        startService(
+            Intent(this, FloatingChatService::class.java)
+                .putExtra("room_code", roomCode)
+        )
+    } else {
+        pendingBubbleStart = true
 
-            startActivity(intent)
-        }
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+
+        startActivity(intent)
+    }
     }
 
     override fun onResume() {
