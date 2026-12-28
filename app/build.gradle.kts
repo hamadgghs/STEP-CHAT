@@ -13,8 +13,8 @@ android {
         applicationId = "com.stepchat.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         buildConfigField("String", "SUPABASE_URL", "\"https://fetaqikkqwehsxwkvlgg.supabase.co\"")
         buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_nvC_dcZ1T0exmv07EDF5EQ_R5nbb_2d\"")
@@ -46,4 +46,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
