@@ -658,7 +658,7 @@ Spacer(Modifier.height(12.dp))
                                                 activeRoomCode = newCode
                                                 activeRoomPassword = newPassword
                                                 message = ""
-                                                onRoomEntered()
+                                                onRoomEntered(newCode)
                                             } else {
                                                 message =
                                                     "Could not create room. Try again."
