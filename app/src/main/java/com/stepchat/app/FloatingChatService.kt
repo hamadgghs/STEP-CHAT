@@ -254,8 +254,6 @@ private var unreadBadge: TextView? = null
     }
 }
 
-private var touchStartX = 0f
-
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var startX = 0
