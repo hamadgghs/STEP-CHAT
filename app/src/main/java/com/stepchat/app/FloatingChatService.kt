@@ -36,6 +36,8 @@ class FloatingChatService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var bubbleView: TextView? = null
+    private var unreadCount = 0
+private var unreadBadge: TextView? = null
     private var chatView: LinearLayout? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var chatOpen = false
