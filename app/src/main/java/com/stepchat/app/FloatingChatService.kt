@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit
 class FloatingChatService : Service() {
 
     private lateinit var windowManager: WindowManager
-    private var bubbleView: TextView? = null
+    private var bubbleView: FrameLayout? = null
     private var unreadCount = 0
 private var unreadBadge: TextView? = null
     private var chatView: LinearLayout? = null
