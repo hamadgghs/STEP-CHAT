@@ -110,7 +110,8 @@ private var pendingRoomCode = ""
 
     private fun stopFloatingBubble() {
         pendingBubbleStart = false
-
+pendingRoomCode = ""
+        
         stopService(
             Intent(this, FloatingChatService::class.java)
         )
