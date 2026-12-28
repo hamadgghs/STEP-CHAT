@@ -243,6 +243,18 @@ private var unreadBadge: TextView? = null
         stopSelf()
     }
     }
+    private fun updateUnreadBadge() {
+    val badge = unreadBadge ?: return
+
+    if (unreadCount > 0) {
+        badge.text = if (unreadCount > 99) "99+" else unreadCount.toString()
+        badge.visibility = View.VISIBLE
+    } else {
+        badge.visibility = View.GONE
+    }
+}
+
+private var touchStartX = 0f
 
     private var touchStartX = 0f
     private var touchStartY = 0f
