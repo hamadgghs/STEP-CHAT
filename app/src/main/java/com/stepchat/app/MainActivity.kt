@@ -57,7 +57,8 @@ data class RoomPlayer(
 class MainActivity : ComponentActivity() {
 
     private var pendingBubbleStart = false
-
+private var pendingRoomCode = ""
+    
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
