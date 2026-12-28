@@ -130,88 +130,118 @@ private var unreadBadge: TextView? = null
         }
 
     private fun showBubble() {
-        if (bubbleView != null) return
+    if (bubbleView != null) return
 
-        val bubble = TextView(this).apply {
-            text = "S"
-            textSize = 27f
-            setTextColor(white)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = background(
-                Color.argb(220, 35, 45, 75),
-                100,
-                Color.argb(180, 150, 210, 255)
-            )
-            elevation = dp(12).toFloat()
+    val bubble = FrameLayout(this).apply {
+        background = background(
+            Color.argb(220, 35, 45, 75),
+            100,
+            Color.argb(180, 150, 210, 255)
+        )
+        elevation = dp(12).toFloat()
+    }
+
+    val letter = TextView(this).apply {
+        text = "S"
+        textSize = 27f
+        setTextColor(white)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+    }
+
+    bubble.addView(
+        letter,
+        FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+    )
+
+    val badge = TextView(this).apply {
+        text = ""
+        textSize = 10f
+        setTextColor(white)
+        typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER
+        background = background(Color.RED, 50)
+        visibility = View.GONE
+    }
+
+    bubble.addView(
+        badge,
+        FrameLayout.LayoutParams(dp(20), dp(20)).apply {
+            gravity = Gravity.TOP or Gravity.END
         }
+    )
 
-        val params = WindowManager.LayoutParams(
-            dp(60),
-            dp(60),
-            overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = dp(220)
-        }
+    unreadBadge = badge
 
-        bubbleView = bubble
-        bubbleParams = params
+    val params = WindowManager.LayoutParams(
+        dp(60),
+        dp(60),
+        overlayType(),
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        x = dp(12)
+        y = dp(220)
+    }
 
-        bubble.setOnTouchListener { _, event ->
-            val p = bubbleParams ?: return@setOnTouchListener false
+    bubbleView = bubble
+    bubbleParams = params
 
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> {
-                    touchStartX = event.rawX
-                    touchStartY = event.rawY
-                    startX = p.x
-                    startY = p.y
-                    dragged = false
-                    true
-                }
+    bubble.setOnTouchListener { _, event ->
+        val p = bubbleParams ?: return@setOnTouchListener false
 
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = (event.rawX - touchStartX).toInt()
-                    val dy = (event.rawY - touchStartY).toInt()
-
-                    if (kotlin.math.abs(dx) > dp(5) ||
-                        kotlin.math.abs(dy) > dp(5)
-                    ) dragged = true
-
-                    if (dragged) {
-                        p.x = startX + dx
-                        p.y = startY + dy
-                        try {
-                            windowManager.updateViewLayout(bubble, p)
-                        } catch (_: Exception) {}
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    if (!dragged) toggleChat()
-                    true
-                }
-
-                else -> true
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                touchStartX = event.rawX
+                touchStartY = event.rawY
+                startX = p.x
+                startY = p.y
+                dragged = false
+                true
             }
-        }
 
-        try {
-            windowManager.addView(bubble, params)
-        } catch (_: Exception) {
-            Toast.makeText(
-                this,
-                "Could not show floating bubble",
-                Toast.LENGTH_SHORT
-            ).show()
-            stopSelf()
+            MotionEvent.ACTION_MOVE -> {
+                val dx = (event.rawX - touchStartX).toInt()
+                val dy = (event.rawY - touchStartY).toInt()
+
+                if (kotlin.math.abs(dx) > dp(5) ||
+                    kotlin.math.abs(dy) > dp(5)
+                ) dragged = true
+
+                if (dragged) {
+                    p.x = startX + dx
+                    p.y = startY + dy
+                    try {
+                        windowManager.updateViewLayout(bubble, p)
+                    } catch (_: Exception) {}
+                }
+                true
+            }
+
+            MotionEvent.ACTION_UP -> {
+                if (!dragged) toggleChat()
+                true
+            }
+
+            else -> true
         }
+    }
+
+    try {
+        windowManager.addView(bubble, params)
+    } catch (_: Exception) {
+        Toast.makeText(
+            this,
+            "Could not show floating bubble",
+            Toast.LENGTH_SHORT
+        ).show()
+        stopSelf()
+    }
     }
 
     private var touchStartX = 0f
