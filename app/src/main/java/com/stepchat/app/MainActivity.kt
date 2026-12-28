@@ -929,7 +929,9 @@ private fun RoomScreen(
             )
         }
 
-        Spacer(Modifier.height(30.dp))        Card(
+        Spacer(Modifier.height(30.dp))
+
+Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
                 containerColor = Color(0xFF172331)
