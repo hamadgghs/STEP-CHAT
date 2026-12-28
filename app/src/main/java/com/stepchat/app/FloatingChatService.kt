@@ -7,7 +7,9 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -17,20 +19,45 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 class FloatingChatService : Service() {
 
     private lateinit var windowManager: WindowManager
-
     private var bubbleView: TextView? = null
     private var chatView: LinearLayout? = null
-
     private var bubbleParams: WindowManager.LayoutParams? = null
-    private var chatParams: WindowManager.LayoutParams? = null
-
     private var chatOpen = false
 
+    private var roomCode = ""
+    private var socket: WebSocket? = null
+    private var joined = false
+    private var messageRef = 0
+    private val joinRef = "1"
+    private val clientId = UUID.randomUUID().toString().take(8)
+
+    private val client = OkHttpClient.Builder()
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val heartbeatExecutor = Executors.newSingleThreadScheduledExecutor()
+    private var heartbeatTask: ScheduledFuture<*>? = null
+
     private val messages = mutableListOf<String>()
+    private var messageList: LinearLayout? = null
+    private var messageScroll: ScrollView? = null
 
     private val glass = Color.argb(220, 25, 30, 48)
     private val white = Color.WHITE
@@ -49,12 +76,18 @@ class FloatingChatService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+        val newRoomCode = intent?.getStringExtra("room_code").orEmpty()
+
+        if (newRoomCode.isNotBlank() && newRoomCode != roomCode) {
+            roomCode = newRoomCode
+            connectToRoom()
+        }
+
         return START_NOT_STICKY
     }
 
-    private fun dp(value: Int): Int {
-        return (value * resources.displayMetrics.density).toInt()
-    }
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private fun background(
         color: Int,
@@ -64,7 +97,6 @@ class FloatingChatService : Service() {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
-
             if (strokeColor != Color.TRANSPARENT) {
                 setStroke(dp(1), strokeColor)
             }
@@ -81,12 +113,18 @@ class FloatingChatService : Service() {
             text = value
             textSize = size
             setTextColor(color)
-            if (bold) {
-                typeface = Typeface.DEFAULT_BOLD
-            }
+            if (bold) typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER_VERTICAL
         }
     }
+
+    private fun overlayType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
 
     private fun showBubble() {
         if (bubbleView != null) return
@@ -140,26 +178,20 @@ class FloatingChatService : Service() {
 
                     if (kotlin.math.abs(dx) > dp(5) ||
                         kotlin.math.abs(dy) > dp(5)
-                    ) {
-                        dragged = true
-                    }
+                    ) dragged = true
 
                     if (dragged) {
                         p.x = startX + dx
                         p.y = startY + dy
-
                         try {
                             windowManager.updateViewLayout(bubble, p)
-                        } catch (_: Exception) {
-                        }
+                        } catch (_: Exception) {}
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!dragged) {
-                        toggleChat()
-                    }
+                    if (!dragged) toggleChat()
                     true
                 }
 
@@ -169,7 +201,7 @@ class FloatingChatService : Service() {
 
         try {
             windowManager.addView(bubble, params)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             Toast.makeText(
                 this,
                 "Could not show floating bubble",
@@ -185,21 +217,198 @@ class FloatingChatService : Service() {
     private var startY = 0
     private var dragged = false
 
-    private fun overlayType(): Int {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+    private fun connectToRoom() {
+        joined = false
+        heartbeatTask?.cancel(false)
+        socket?.close(1000, "Changing room")
+        socket = null
+
+        val encodedKey = URLEncoder.encode(
+            BuildConfig.SUPABASE_KEY,
+            "UTF-8"
+        )
+
+        val wsUrl =
+            BuildConfig.SUPABASE_URL.replace("https://", "wss://") +
+            "/realtime/v1/websocket?apikey=$encodedKey&vsn=1.0.0"
+
+        val request = Request.Builder().url(wsUrl).build()
+
+        socket = client.newWebSocket(
+            request,
+            object : WebSocketListener() {
+
+                override fun onOpen(
+                    webSocket: WebSocket,
+                    response: Response
+                ) {
+                    val config = JSONObject().apply {
+                        put("private", false)
+                        put(
+                            "broadcast",
+                            JSONObject()
+                                .put("ack", false)
+                                .put("self", false)
+                        )
+                        put(
+                            "presence",
+                            JSONObject().put("enabled", false)
+                        )
+                        put("postgres_changes", JSONArray())
+                    }
+
+                    sendSocketMessage(
+                        "phx_join",
+                        JSONObject().put("config", config),
+                        "realtime:step-chat-room-$roomCode",
+                        "1"
+                    )
+
+                    heartbeatTask = heartbeatExecutor.scheduleAtFixedRate({
+                        val heartbeat = JSONObject().apply {
+                            put("topic", "phoenix")
+                            put("event", "heartbeat")
+                            put("payload", JSONObject())
+                            put("ref", nextRef())
+                        }
+                        socket?.send(heartbeat.toString())
+                    }, 20, 20, TimeUnit.SECONDS)
+                }
+
+                override fun onMessage(
+                    webSocket: WebSocket,
+                    text: String
+                ) {
+                    try {
+                        val json = JSONObject(text)
+                        val event = json.optString("event")
+                        val payload = json.optJSONObject("payload")
+                            ?: JSONObject()
+
+                        if (event == "phx_reply") {
+                            val status = payload.optString("status")
+                            val ref = json.optString("ref")
+
+                            if (status == "ok" && ref == "1") {
+                                joined = true
+                                mainHandler.post {
+                                    if (chatOpen) {
+                                        Toast.makeText(
+                                            this@FloatingChatService,
+                                            "Chat connected",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+
+                            if (status == "error") {
+                                joined = false
+                            }
+                        }
+
+                        if (event == "broadcast" &&
+                            payload.optString("event") == "chat_message"
+                        ) {
+                            val data = payload.optJSONObject("payload")
+                                ?: JSONObject()
+
+                            val sender = data.optString("sender")
+                            val message = data.optString("message")
+
+                            if (message.isNotBlank() && sender != clientId) {
+                                mainHandler.post {
+                                    addIncomingMessage("$sender: $message")
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                override fun onFailure(
+                    webSocket: WebSocket,
+                    t: Throwable,
+                    response: Response?
+                ) {
+                    joined = false
+                    mainHandler.post {
+                        Toast.makeText(
+                            this@FloatingChatService,
+                            "Chat connection failed",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+                override fun onClosed(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String
+                ) {
+                    joined = false
+                }
+            }
+        )
+    }
+    private fun nextRef(): String {
+        messageRef++
+        return messageRef.toString()
+    }
+
+    private fun sendSocketMessage(
+        event: String,
+        payload: JSONObject,
+        topic: String = "realtime:step-chat-room-$roomCode",
+        ref: String = nextRef()
+    ) {
+        val json = JSONObject().apply {
+            put("topic", topic)
+            put("event", event)
+            put("payload", payload)
+            put("ref", ref)
+            put("join_ref", joinRef)
+        }
+        socket?.send(json.toString())
+    }
+
+    private fun sendChatMessage(value: String) {
+        if (!joined || roomCode.isBlank()) {
+            Toast.makeText(
+                this,
+                "Chat is connecting. Try again.",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val data = JSONObject().apply {
+            put("sender", "PLAYER-$clientId")
+            put("message", value)
+        }
+
+        val broadcast = JSONObject().apply {
+            put("event", "chat_message")
+            put("payload", data)
+        }
+
+        sendSocketMessage("broadcast", broadcast)
+        addIncomingMessage("YOU: $value")
+    }
+
+    private fun addIncomingMessage(value: String) {
+        messages.add(value)
+
+        messageList?.let {
+            addMessageView(it, value)
+        }
+
+        messageScroll?.post {
+            messageScroll?.fullScroll(View.FOCUS_DOWN)
         }
     }
 
     private fun toggleChat() {
-        if (chatOpen) {
-            hideChat()
-        } else {
-            showChat()
-        }
+        if (chatOpen) hideChat() else showChat()
     }
 
     private fun showChat() {
@@ -208,6 +417,12 @@ class FloatingChatService : Service() {
             chatView?.visibility = View.VISIBLE
             return
         }
+
+        val metrics = resources.displayMetrics
+        val availableWidth =
+            (metrics.widthPixels - dp(24)).coerceAtLeast(dp(220))
+        val availableHeight =
+            (metrics.heightPixels - dp(32)).coerceAtLeast(dp(180))
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -220,7 +435,6 @@ class FloatingChatService : Service() {
             elevation = dp(18).toFloat()
         }
 
-        // Header
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -230,13 +444,8 @@ class FloatingChatService : Service() {
             orientation = LinearLayout.VERTICAL
         }
 
-        titleArea.addView(
-            makeText("STEP CHAT", 17f, white, true)
-        )
-
-        titleArea.addView(
-            makeText("YOUR ROOM • TEXT CHAT", 9f, cyan)
-        )
+        titleArea.addView(makeText("STEP CHAT", 17f, white, true))
+        titleArea.addView(makeText("YOUR ROOM • TEXT CHAT", 9f, cyan))
 
         header.addView(
             titleArea,
@@ -248,14 +457,9 @@ class FloatingChatService : Service() {
             setOnClickListener { hideChat() }
         }
 
-        header.addView(
-            close,
-            LinearLayout.LayoutParams(dp(38), dp(42))
-        )
-
+        header.addView(close, LinearLayout.LayoutParams(dp(38), dp(42)))
         panel.addView(header)
 
-        // Divider
         val divider = View(this).apply {
             setBackgroundColor(Color.argb(70, 255, 255, 255))
         }
@@ -271,15 +475,16 @@ class FloatingChatService : Service() {
             }
         )
 
-        // Messages
-        val messageList = LinearLayout(this).apply {
+        val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
+        messageList = list
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(messageList)
+            addView(list)
         }
+        messageScroll = scroll
 
         panel.addView(
             scroll,
@@ -291,7 +496,7 @@ class FloatingChatService : Service() {
         )
 
         if (messages.isEmpty()) {
-            messageList.addView(
+            list.addView(
                 makeText(
                     "Welcome to STEP CHAT.\nYour messages will appear here.",
                     12f,
@@ -302,11 +507,10 @@ class FloatingChatService : Service() {
             )
         } else {
             messages.forEach {
-                addMessageView(messageList, it)
+                addMessageView(list, it)
             }
         }
 
-        // Input row
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -323,6 +527,8 @@ class FloatingChatService : Service() {
                 18
             )
             setPadding(dp(12), 0, dp(12), 0)
+            isFocusable = true
+            isFocusableInTouchMode = true
         }
 
         inputRow.addView(
@@ -335,10 +541,7 @@ class FloatingChatService : Service() {
             textSize = 21f
             setTextColor(white)
             gravity = Gravity.CENTER
-            background = background(
-                Color.rgb(90, 105, 220),
-                18
-            )
+            background = background(Color.rgb(90, 105, 220), 18)
         }
 
         inputRow.addView(
@@ -350,15 +553,19 @@ class FloatingChatService : Service() {
 
         send.setOnClickListener {
             val value = input.text.toString().trim()
-
             if (value.isNotEmpty()) {
-                messages.add("YOU: $value")
-                addMessageView(messageList, "YOU: $value")
+                sendChatMessage(value)
                 input.text.clear()
-                scroll.post {
-                    scroll.fullScroll(View.FOCUS_DOWN)
-                }
             }
+        }
+
+        input.setOnEditorActionListener { _, _, _ ->
+            val value = input.text.toString().trim()
+            if (value.isNotEmpty()) {
+                sendChatMessage(value)
+                input.text.clear()
+            }
+            true
         }
 
         panel.addView(
@@ -372,27 +579,27 @@ class FloatingChatService : Service() {
         )
 
         val params = WindowManager.LayoutParams(
-            dp(320),
-            dp(410),
+            minOf(dp(320), availableWidth),
+            minOf(dp(410), availableHeight),
             overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(90)
+            gravity = Gravity.CENTER
             softInputMode =
                 WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
         chatView = panel
-        chatParams = params
 
         try {
             windowManager.addView(panel, params)
             chatOpen = true
         } catch (_: Exception) {
             chatView = null
+            messageList = null
+            messageScroll = null
             Toast.makeText(
                 this,
                 "Could not open chat",
@@ -416,41 +623,50 @@ class FloatingChatService : Service() {
             )
         }
 
-        val params = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            bottomMargin = dp(8)
-        }
-
-        container.addView(item, params)
+        container.addView(
+            item,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        )
     }
 
     private fun hideChat() {
         chatView?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         chatView = null
-        chatParams = null
+        messageList = null
+        messageScroll = null
         chatOpen = false
     }
 
     override fun onDestroy() {
+        joined = false
+        heartbeatTask?.cancel(true)
+        heartbeatExecutor.shutdownNow()
+        socket?.close(1000, "Service stopped")
+        socket = null
+
         hideChat()
 
         bubbleView?.let {
             try {
                 windowManager.removeView(it)
-            } catch (_: Exception) {
-            }
+            } catch (_: Exception) {}
         }
 
         bubbleView = null
         bubbleParams = null
+
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
 
         super.onDestroy()
     }
