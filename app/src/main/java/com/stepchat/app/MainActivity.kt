@@ -629,7 +629,9 @@ fun StepChatApp(
                                     if (loading) "PLEASE WAIT..." else "JOIN ROOM",
                                     fontWeight = FontWeight.Bold
                                 )
-                            }                            Spacer(Modifier.height(12.dp))
+                            }
+
+Spacer(Modifier.height(12.dp))
 
                             OutlinedButton(
                                 onClick = {
