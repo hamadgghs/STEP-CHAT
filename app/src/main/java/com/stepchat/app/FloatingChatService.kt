@@ -247,7 +247,7 @@ class FloatingChatService : Service() {
                         put(
                             "broadcast",
                             JSONObject()
-                                .put("ack", false)
+                                .put("ack", true)
                                 .put("self", false)
                         )
                         put(
