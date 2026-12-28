@@ -317,7 +317,7 @@ class FloatingChatService : Service() {
             setHintTextColor(Color.LTGRAY)
             setTextColor(white)
             textSize = 13f
-            singleLine = true
+            setSingleLine(true)
             background = background(
                 Color.argb(100, 255, 255, 255),
                 18
