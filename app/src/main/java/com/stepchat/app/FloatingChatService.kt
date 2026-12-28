@@ -363,7 +363,13 @@ private var touchStartX = 0f
 
                             if (message.isNotBlank() && sender != clientId) {
                                 mainHandler.post {
-                                    addIncomingMessage("$sender: $message")
+    if (!chatOpen) {
+        unreadCount++
+        updateUnreadBadge()
+    }
+
+    addIncomingMessage("$sender: $message")
+                                }
                                 }
                             }
                         }
