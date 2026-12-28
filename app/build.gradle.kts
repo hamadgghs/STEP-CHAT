@@ -15,15 +15,19 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+
+        buildConfigField("String", "SUPABASE_URL", "\"https://fetaqikkqwehsxwkvlgg.supabase.co\"")
+        buildConfigField("String", "SUPABASE_KEY", "\"sb_publishable_nvC_dcZ1T0exmv07EDF5EQ_R5nbb_2d\"")
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    buildFeatures {
-        compose = true
     }
 }
 
