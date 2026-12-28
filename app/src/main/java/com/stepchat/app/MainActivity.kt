@@ -3,6 +3,9 @@ package com.stepchat.app
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -52,9 +55,60 @@ data class RoomPlayer(
 )
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingBubbleStart = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { StepChatApp() }
+
+        setContent {
+            StepChatApp(
+                onRoomEntered = {
+                    startFloatingBubble()
+                },
+                onRoomLeft = {
+                    stopFloatingBubble()
+                }
+            )
+        }
+    }
+
+    private fun startFloatingBubble() {
+        if (Settings.canDrawOverlays(this)) {
+            pendingBubbleStart = false
+            startService(
+                Intent(this, FloatingChatService::class.java)
+            )
+        } else {
+            pendingBubbleStart = true
+
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+
+            startActivity(intent)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (pendingBubbleStart && Settings.canDrawOverlays(this)) {
+            pendingBubbleStart = false
+
+            startService(
+                Intent(this, FloatingChatService::class.java)
+            )
+        }
+    }
+
+    private fun stopFloatingBubble() {
+        pendingBubbleStart = false
+
+        stopService(
+            Intent(this, FloatingChatService::class.java)
+        )
     }
 }
 
@@ -94,6 +148,7 @@ private suspend fun callSupabase(
         }
 
         val responseCode = connection.responseCode
+
         val stream = if (responseCode in 200..299) {
             connection.inputStream
         } else {
@@ -109,12 +164,11 @@ private suspend fun callSupabase(
         }
 
         response.trim().equals("true", ignoreCase = true)
+
     } finally {
         connection.disconnect()
     }
-}
-
-private class RoomPresence(
+}private class RoomPresence(
     private val onPlayersChanged: (List<RoomPlayer>) -> Unit,
     private val onStatusChanged: (String) -> Unit
 ) {
@@ -218,7 +272,9 @@ private class RoomPresence(
                         put("payload", JSONObject())
                         put("ref", nextRef())
                     }
+
                     socket?.send(heartbeat.toString())
+
                 }, 20, 20, TimeUnit.SECONDS)
             }
 
@@ -252,6 +308,7 @@ private class RoomPresence(
                                 mainHandler.post {
                                     onStatusChanged("Room connected • Live players")
                                 }
+
                             } else if (status == "error") {
                                 val reason = payload
                                     .optJSONObject("response")
@@ -269,6 +326,7 @@ private class RoomPresence(
                                 players.clear()
                                 addPresenceEntries(payload)
                             }
+
                             publishPlayers()
                         }
 
@@ -278,6 +336,7 @@ private class RoomPresence(
                                     ?: JSONObject()
 
                                 val leaveKeys = leaves.keys()
+
                                 while (leaveKeys.hasNext()) {
                                     players.remove(leaveKeys.next())
                                 }
@@ -287,6 +346,7 @@ private class RoomPresence(
 
                                 addPresenceEntries(joins)
                             }
+
                             publishPlayers()
                         }
 
@@ -296,6 +356,7 @@ private class RoomPresence(
                             }
                         }
                     }
+
                 } catch (_: Exception) {
                     mainHandler.post {
                         onStatusChanged("Receiving room updates...")
@@ -374,8 +435,12 @@ private class RoomPresence(
         client.dispatcher.executorService.shutdown()
     }
 }
+
 @Composable
-fun StepChatApp() {
+fun StepChatApp(
+    onRoomEntered: () -> Unit,
+    onRoomLeft: () -> Unit
+) {
     var roomCode by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -430,6 +495,7 @@ fun StepChatApp() {
                     players = players,
                     connectionStatus = connectionStatus,
                     onLeave = {
+                        onRoomLeft()
                         activeRoomCode = ""
                         activeRoomPassword = ""
                         players = emptyList()
@@ -533,10 +599,12 @@ fun StepChatApp() {
                                                     activeRoomCode = roomCode
                                                     activeRoomPassword = password
                                                     message = ""
+                                                    onRoomEntered()
                                                 } else {
                                                     message =
                                                         "Room not found or password is incorrect."
                                                 }
+
                                             } catch (e: Exception) {
                                                 message =
                                                     "Connection failed: ${e.message}"
@@ -559,9 +627,7 @@ fun StepChatApp() {
                                     if (loading) "PLEASE WAIT..." else "JOIN ROOM",
                                     fontWeight = FontWeight.Bold
                                 )
-                            }
-
-                            Spacer(Modifier.height(12.dp))
+                            }                            Spacer(Modifier.height(12.dp))
 
                             OutlinedButton(
                                 onClick = {
@@ -588,10 +654,12 @@ fun StepChatApp() {
                                                 activeRoomCode = newCode
                                                 activeRoomPassword = newPassword
                                                 message = ""
+                                                onRoomEntered()
                                             } else {
                                                 message =
                                                     "Could not create room. Try again."
                                             }
+
                                         } catch (e: Exception) {
                                             message =
                                                 "Connection failed: ${e.message}"
@@ -617,6 +685,7 @@ fun StepChatApp() {
 
                     if (message.isNotEmpty()) {
                         Spacer(Modifier.height(15.dp))
+
                         Text(
                             message,
                             color = Cyan,
@@ -673,8 +742,9 @@ private fun AppLogo() {
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold
             )
+
             Text(
-                "YOUR PRIVATE VOICE SPACE",
+                "YOUR PRIVATE CHAT SPACE",
                 color = Muted,
                 fontSize = 9.sp
             )
@@ -726,7 +796,12 @@ private fun RoomScreen(
             )
         ) {
             Column(Modifier.padding(20.dp)) {
-                Text("ROOM CODE", color = Muted, fontSize = 10.sp)
+                Text(
+                    "ROOM CODE",
+                    color = Muted,
+                    fontSize = 10.sp
+                )
+
                 Text(
                     roomCode,
                     color = Cyan,
@@ -736,7 +811,12 @@ private fun RoomScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                Text("ROOM PASSWORD", color = Muted, fontSize = 10.sp)
+                Text(
+                    "ROOM PASSWORD",
+                    color = Muted,
+                    fontSize = 10.sp
+                )
+
                 Text(
                     roomPassword,
                     color = Color.White,
@@ -813,6 +893,7 @@ private fun RoomScreen(
                     number = index + 1,
                     isHost = index == 0
                 )
+
                 Spacer(Modifier.height(10.dp))
             }
         }
@@ -844,21 +925,19 @@ private fun RoomScreen(
             )
         }
 
-        Spacer(Modifier.height(30.dp))
-
-        Card(
+        Spacer(Modifier.height(30.dp))        Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
-                containerColor = Color(0xFF25172A)
+                containerColor = Color(0xFF172331)
             ),
             shape = RoundedCornerShape(16.dp)
         ) {
             Text(
-                "VOICE CHAT IS NOT ACTIVE YET",
+                "TEXT CHAT • FLOATING BUBBLE",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(17.dp),
-                color = Color(0xFFF9A8D4),
+                color = Cyan,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
